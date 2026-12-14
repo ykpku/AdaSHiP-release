@@ -1,0 +1,22 @@
+requests>=2.31.0
+pyyaml>=6.0
+rich>=13.0.0
+prompt_toolkit>=3.0.0
+
+# Optional — only needed for the ChromaDB-backed knowledge store. The core
+# step-by-step proof loop works without it.
+chromadb>=0.5.0
+
+# ------------------------------------------------------------------
+# External MCP server (NOT installed by pip — install it separately):
+#
+#   git clone https://github.com/LLM4Rocq/rocq-mcp.git
+#   uv pip install -e ./rocq-mcp          # requires Python >= 3.11
+#
+# Also required on PATH:
+#   - coqc   (from the Coq / Rocq distribution)
+#   - pet    (from coq-lsp — only needed for interactive tools)
+#
+# Then make sure `rocq-mcp` is reachable on PATH, or set
+# `rocq_mcp.command` in config.yaml.
+# ------------------------------------------------------------------

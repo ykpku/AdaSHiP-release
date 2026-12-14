@@ -1,0 +1,170 @@
+# AdaSHiP configuration template.
+#
+#   cp config.example.yaml config.yaml      # config.yaml is git-ignored
+#   export LLM_API_KEY=...                  # never put keys in this file
+#   python run.py --config config.yaml
+#
+# Values not set here fall back to the defaults in config/settings.py.
+# Per-machine overrides (including secrets, if you prefer a file over env vars)
+# can go into config.local.yaml next to config.yaml; it is git-ignored and
+# merged on top of this file. Every key can also be overridden with an env var
+# named PROVER_<SECTION>_<KEY>, e.g. PROVER_PARALLEL_WORKERS=8.
+#
+# The eval / chip numbers below are the settings reported in the paper.
+
+# ---------------------------------------------------------------------------
+# LLM backend
+# ---------------------------------------------------------------------------
+llm:
+  # Resolved from ${...}; LLM_API_KEY / DEEPSEEK_API_KEY are also picked up
+  # automatically when this field is empty.
+  api_key: "${LLM_API_KEY}"
+
+  # DeepSeek (backbone used for the full-benchmark run in the paper).
+  api_base: "https://api.deepseek.com"
+  api_format: "openai"            # "openai" (any OpenAI-compatible API) | "claude"
+  model: "deepseek-v4-pro"
+  temperature: 0.2                # null = omit the parameter (some gateways reject it)
+  max_tokens: 8192                # per-call output cap
+  llm_timeout: 120000
+  thinking: None
+  reasoning_effort: "high"
+  extra_body:
+    thinking:
+      type: "enabled"
+  system_role: "system"           # "system" | "developer" | "assistant", provider dependent
+
+  # Example: an OpenAI-compatible gateway serving GPT / Claude models.
+  #   api_base: "https://your-gateway.example.com"
+  #   api_format: "openai"
+  #   model: "gpt-5.5"
+  #   system_role: "developer"
+  #   extra_body: {}
+  #
+  # Example: Anthropic native API.
+  #   api_base: "https://api.anthropic.com"
+  #   api_format: "claude"
+  #   model: "claude-opus-5"
+  #   temperature: null
+
+# ---------------------------------------------------------------------------
+# Verification project
+# ---------------------------------------------------------------------------
+paths:
+  # Root of the QCP-generated verification project. Every
+  # VC/code_proof/**/*_proof_manual.v (and *_strategy_proof.v) below it is proved.
+  verify_root: "/path/to/LOS_Verify_Code"
+
+  # QCP + SeparationLogic toolchain (provides SimpleC.SL / AUXLib / Logic ...).
+  verificationtool_root: "/path/to/verificationtool"
+  sl_dir: ""                      # default: <verificationtool_root>/SeparationLogic/
+
+  # Logical prefix used in the project's _CoqProject. Defaults to the
+  # directory name of verify_root, so set it when the two differ.
+  coq_logic_prefix: "LOS_Verify"
+  strategy_coq_prefix: "LOS_Verify.VC.strategy"
+
+  # Directory containing coqc/pet; empty = take them from PATH. It must be the
+  # same Coq build that compiled the project's .vo files.
+  coqbin: ""
+
+# ---------------------------------------------------------------------------
+# rocq-mcp (https://github.com/LLM4Rocq/rocq-mcp), spawned over MCP stdio.
+# ---------------------------------------------------------------------------
+rocq_mcp:
+  command: "rocq-mcp"             # absolute path if it is not on PATH
+  args: []
+  env: {}                         # e.g. {PATH: "/path/to/opam/switch/bin:/usr/bin:/bin"} so pet is found
+  startup_timeout: 600            # pet loads the whole project on first start
+  request_timeout: 18000
+  pet_timeout: 12000
+
+# Natural-language proof plans; default: <verify_root>/proof_ideas
+idea_store:
+  root: ""
+
+output:
+  output_dir: "./output"
+
+# ---------------------------------------------------------------------------
+# Pattern memory (plan patterns, failure patterns, lemma knowledge).
+# Starts empty and is populated automatically while proving.
+# ---------------------------------------------------------------------------
+chroma:
+  # persist_dir: "/path/to/chroma_db"   # default: ~/.prover-agent/chroma_db
+  collection: "coq_proofs"
+  embedding_model: "text-embedding-3-small"
+
+memory:
+  enabled: true
+  root: ""                        # default: ~/.prover-agent/memory
+  prefetch_enabled: true          # asynchronous, never blocks the proof loop
+  extraction_enabled: true        # distil candidates after each theorem
+  auto_candidates: true
+  initial_confidence: 5.0         # 0-10
+  max_attachment_chars: 8000      # memory text attached to a single prompt
+  maintenance_enabled: true       # light decay / dedup / archiving on startup
+  decay_delta: 0.1
+
+logging:
+  mute_onnx_provider_warning: true  # silence chromadb's harmless ONNX provider warning
+
+# ---------------------------------------------------------------------------
+# Direct mode budgets (per theorem / per step)
+# ---------------------------------------------------------------------------
+eval:
+  compile_timeout: 9000           # seconds; prebuilt goal files can be large
+  max_iterations: 300             # legacy, unused by the current loop
+  stall_limit: 2
+  max_steps_per_theorem: 800      # proof-state checks per theorem
+  max_tactic_retries: 40          # action-agent retries per plan step
+  max_idea_revisions: 30          # architect-agent revisions per plan step
+  rollback_stuck_threshold: 5     # consecutive replans without progress before rolling back
+  max_rollbacks: 3                # 0 disables rollback
+  theorem_timeout: 900            # wall-clock seconds per attempt; 0 = unlimited
+  max_final_compile_repairs: 1    # re-prove a theorem the final coqc check rejects
+
+# ---------------------------------------------------------------------------
+# Theorem-level parallelism: pending files are split into `workers` buckets,
+# each proved by an independent agent stack (own rocq-mcp process, isolated
+# memory copy). The paper's full-benchmark run used 48 workers; size this to
+# your machine, since every worker loads the full project into a pet process.
+# ---------------------------------------------------------------------------
+parallel:
+  enabled: true
+  workers: 4
+  seed_memory: true               # seed each worker with a copy of the shared memory
+  two_phase: true                 # prove *_strategy_proof.v first, then *_proof_manual.v
+  merge_memory_back: true         # merge newly learned memory cards back afterwards
+
+# ---------------------------------------------------------------------------
+# Hierarchical mode (machine-checked proof skeletons). Internally this
+# component is called "CHiP". enabled=false gives the direct mode only.
+# ---------------------------------------------------------------------------
+chip:
+  enabled: true
+  force_decompose: false          # skip triage and always build a skeleton
+  max_skeleton_attempts: 4        # regenerate the skeleton until it compiles with all holes admitted
+  max_depth: 2                    # recursion depth for failing subtheorems
+  hole_max_steps: 60
+  hole_max_retries: 8
+  hole_max_revisions: 3
+  full_prover_holes: true         # each subtheorem gets a full proving unit
+  triage_holes: true              # each subtheorem re-enters mode triage (full recursion)
+  parallel_holes: true
+  hole_workers: 4                 # concurrent subtheorems per skeleton (own rocq-mcp session each)
+  plan_holes: true
+  persist_holes: true             # store every proved subtheorem as lemma knowledge
+  stop_on_first_hole_failure: false
+
+# ---------------------------------------------------------------------------
+# Progressive-disclosure skills (skills/*/SKILL.md). Caps are safety nets only.
+# ---------------------------------------------------------------------------
+skills:
+  enabled: true
+  dirs: []                        # extra SKILL.md search roots; bundled skills/ is always used
+  hard_token_cap: 100000
+  per_skill_cap: 80000
+  listing_desc_chars: 2500
+  include_listing: true
+  tolerate_broken: false
